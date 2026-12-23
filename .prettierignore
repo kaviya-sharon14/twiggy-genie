@@ -1,0 +1,7 @@
+.next/
+out/
+build/
+node_modules/
+data/
+package-lock.json
+ANTIGRAVITY_PROMPT.md
