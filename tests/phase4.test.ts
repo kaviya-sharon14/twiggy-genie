@@ -40,12 +40,49 @@ describe("Phase 4: server-side confirmation message gate", () => {
       "pannathinga",
       "nahi",
       "yes nahi",
+      "mat karo",
+      "yes mat karo",
       "never",
       "yes never place it",
     ];
     for (const text of negations) {
       expect(isExplicitConfirmationMessage(text)).toBe(false);
     }
+  });
+
+  it("injects Tanglish and Hinglish style instructions without relaxing safety", () => {
+    const baseParams = {
+      profile: {
+        id: "u1",
+        display_name: "Kaviya",
+        diet: "veg" as const,
+        allergens: ["peanut"],
+        default_budget: 400,
+        city: "Bengaluru" as const,
+        address: "MG Road",
+        lat: 12.9716,
+        lng: 77.5946,
+      },
+      gate: {
+        sessionId: "s1",
+        activeConfirmationId: null,
+        lastPreviewAt: null,
+        confirmationCount: 0,
+        highValue: false,
+        highValueChallenged: false,
+        canPlaceOrder: false,
+        canConfirmHighValue: false,
+        reason: "No preview yet",
+      },
+      usuals: [],
+    };
+    const tanglishPrompt = buildGenieSystemPrompt({ ...baseParams, replyStyle: "tanglish" });
+    expect(tanglishPrompt).toContain("Tanglish");
+    expect(tanglishPrompt).toContain("server confirmation gate behave identically");
+
+    const hinglishPrompt = buildGenieSystemPrompt({ ...baseParams, replyStyle: "hinglish" });
+    expect(hinglishPrompt).toContain("Hinglish");
+    expect(hinglishPrompt).toContain("server confirmation gate behave identically");
   });
 });
 

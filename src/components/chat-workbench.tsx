@@ -1,20 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import {
   ChevronDown,
   ChevronRight,
+  Mic,
+  MicOff,
   Send,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   User,
+  Volume2,
+  VolumeX,
   Wrench,
   X,
 } from "lucide-react";
+import type { ReplyStyle } from "@/agent/prompt";
 import type { CartView } from "@/domain/cart";
 import type { Profile } from "@/domain/types";
 import { Button } from "@/components/ui/button";
@@ -115,8 +120,35 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const [highValueChallenge, setHighValueChallenge] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [replyStyle, setReplyStyle] = useState<ReplyStyle>("auto");
+  const [voiceUnavailableMsg, setVoiceUnavailableMsg] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceReplies, setVoiceReplies] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const sentInitialPrompt = useRef(false);
   const scrollEndRef = useRef<HTMLDivElement>(null);
+
+  const voiceSupported = useSyncExternalStore(
+    () => () => {},
+    () => {
+      if (voiceUnavailableMsg) return false;
+      const win = window as unknown as {
+        SpeechRecognition?: unknown;
+        webkitSpeechRecognition?: unknown;
+      };
+      return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
+    },
+    () => false
+  );
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   const refreshCart = useCallback(async () => {
     try {
@@ -144,16 +176,34 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
           body: {
             messages,
             sessionId: sessionId ?? undefined,
+            replyStyle,
           },
         }),
       }),
-    [sessionId]
+    [sessionId, replyStyle]
   );
 
   const { messages, sendMessage, status, error } = useChat({
     transport,
     onFinish: async ({ message }) => {
       await refreshCart();
+      if (voiceReplies && typeof window !== "undefined" && "speechSynthesis" in window) {
+        const spoken = (message.parts ?? [])
+          .filter(
+            (p): p is { type: "text"; text: string } =>
+              p.type === "text" && typeof p.text === "string"
+          )
+          .map((p) => p.text)
+          .join(" ")
+          .replace(/[*`#]/g, "")
+          .trim();
+        if (spoken) {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(spoken.slice(0, 500));
+          utter.lang = "en-IN";
+          window.speechSynthesis.speak(utter);
+        }
+      }
       // Inspect tool outputs to surface active order tracker & confirm buttons.
       for (const rawPart of message.parts ?? []) {
         if (!isToolPart(rawPart)) continue;
@@ -242,6 +292,65 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
     await sendMessage({ text: "Cancel, do not place the order yet." });
   }
 
+  function toggleVoiceInput() {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+
+    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Ctor) {
+      setVoiceUnavailableMsg(true);
+      setBannerError("Voice input is not supported in this browser; please type your message.");
+      return;
+    }
+
+    const rec = new Ctor();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim() ?? "";
+      if (transcript) {
+        // Voice transcripts go through the exact same sendMessage + server confirmation gate.
+        void sendMessage({ text: transcript });
+      }
+    };
+    rec.onerror = () => {
+      setListening(false);
+    };
+    rec.onend = () => {
+      setListening(false);
+    };
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
+
   const busy = status === "streaming" || status === "submitted";
 
   return (
@@ -261,6 +370,38 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
         </div>
 
         <div className="flex items-center gap-2">
+          <select
+            aria-label="Reply language style"
+            value={replyStyle}
+            onChange={(e) => setReplyStyle(e.target.value as ReplyStyle)}
+            className="rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-xs font-medium text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+          >
+            <option value="auto">Auto</option>
+            <option value="english">English</option>
+            <option value="tanglish">Tanglish</option>
+            <option value="hinglish">Hinglish</option>
+          </select>
+          <button
+            type="button"
+            aria-label={voiceReplies ? "Mute spoken replies" : "Speak assistant replies"}
+            title={voiceReplies ? "Spoken replies on" : "Spoken replies off"}
+            onClick={() => {
+              const next = !voiceReplies;
+              setVoiceReplies(next);
+              if (!next && "speechSynthesis" in window) window.speechSynthesis.cancel();
+            }}
+            className={
+              voiceReplies
+                ? "rounded-lg border border-amber-500 bg-amber-50 p-1.5 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                : "rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+            }
+          >
+            {voiceReplies ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+          </button>
           <Link
             href="/orders"
             className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
@@ -382,10 +523,27 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={busy}
-              placeholder="Ask for spicy veg under ₹300, Jain lunch, or edit your cart..."
+              placeholder={
+                voiceSupported
+                  ? "Type or tap mic (English, Tanglish, Hinglish)..."
+                  : "Ask for spicy veg under ₹300, Jain lunch, or edit your cart..."
+              }
               aria-label="Message Twiggy Genie"
               className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-sm outline-none focus:border-amber-600 dark:border-stone-700 dark:bg-stone-950"
             />
+            {voiceSupported && (
+              <Button
+                type="button"
+                variant={listening ? "destructive" : "outline"}
+                size="icon"
+                disabled={busy}
+                onClick={toggleVoiceInput}
+                aria-label={listening ? "Stop voice input" : "Start voice input"}
+                title={listening ? "Listening..." : "Speak message"}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </Button>
+            )}
             <Button
               type="submit"
               disabled={busy || !input.trim()}

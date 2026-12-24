@@ -94,4 +94,4 @@ README.md  ARCHITECTURE.md  AGENTS.md  .env.example
 - [x] Phase 5: `scripts/evals.ts` running 40 official intents + 10 adversarial cases against live Vercel URL, saving `EVALS.md` and `evals.json`, fixing at least 1 real failure and recording before/after.
 - [ ] Phase 6: Design polish (landing page, "Try demo", mobile bottom sheet, dark mode, accessibility, empty/loading/error states).
 - [x] Phase 7: Hostile security & race-condition audit + automated tests + daily Vercel cron (`/api/cron/keepalive` protected by `CRON_SECRET`).
-- [ ] Phase 8 (Bonus, if solid): Tanglish/Hinglish reply toggle + voice input with text fallback; final `README.md`, `ARCHITECTURE.md`, and submission checklist verification.
+- [x] Phase 8 (Bonus, if solid): Tanglish/Hinglish reply toggle + voice input with text fallback; final `README.md`, `ARCHITECTURE.md`, and submission checklist verification.

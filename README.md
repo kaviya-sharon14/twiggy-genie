@@ -179,7 +179,7 @@ npm run dev
 - [x] **G2**: "Your usual" past-order recall in Genie system context
 - [x] **G3**: Live SSE order timeline (`/api/orders/[id]/events`) with serverless reconnect
 - [x] **Ops**: Daily Vercel cron (`/api/cron/keepalive` protected by `CRON_SECRET`) + `0004_revoke_public_function_exec.sql`
-- [ ] **Bonus**: Voice input / Tanglish reply toggle (not implemented; left out to focus on core safety and evals)
+- [x] **Bonus**: Tanglish & Hinglish reply style toggle + Web Speech API voice input & spoken replies with text fallback (routed through the same server confirmation gate)
 
 ## Limitations
 
@@ -189,7 +189,7 @@ npm run dev
 
 ## AI Usage Log
 
-- **Antigravity**: Used for project scaffolding, Supabase SQL migrations, TypeScript domain guardrails, MCP server setup, Genie UI/SSE components, test suites (`31` Vitest tests across `6` files), eval harness, and documentation.
+- **Antigravity**: Used for project scaffolding, Supabase SQL migrations, TypeScript domain guardrails, MCP server setup, Genie UI/SSE components, test suites (`32` Vitest tests across `6` files), eval harness, and documentation.
 - **Claude**: Used for architecture planning, prompt refinement, and code review.
 - **Verification & human corrections**:
   - Caught and fixed `dishes_spice_level_check` (`0..5`) during live seeding (`0002_fix_spice_level.sql`) and missing table grants (`0003_grants.sql`).

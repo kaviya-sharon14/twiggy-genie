@@ -2,7 +2,7 @@ import { convertToModelMessages, isStepCount, streamText, type UIMessage } from 
 import { NextResponse } from "next/server";
 import { getModelCandidates, isRateLimitOrQuotaError } from "@/agent/model";
 import { recordUserMessageForGate } from "@/agent/gate";
-import { buildGenieSystemPrompt } from "@/agent/prompt";
+import { buildGenieSystemPrompt, type ReplyStyle } from "@/agent/prompt";
 import { buildGenieTools, type RecordedToolTrace } from "@/agent/tools";
 import { getUserUsualOrders } from "@/agent/usual";
 import { getProfileByUserId } from "@/domain/search";
@@ -63,9 +63,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  let body: { messages?: UIMessage[]; sessionId?: string };
+  let body: { messages?: UIMessage[]; sessionId?: string; replyStyle?: ReplyStyle };
   try {
-    body = (await req.json()) as { messages?: UIMessage[]; sessionId?: string };
+    body = (await req.json()) as {
+      messages?: UIMessage[];
+      sessionId?: string;
+      replyStyle?: ReplyStyle;
+    };
   } catch {
     return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 });
   }
@@ -109,7 +113,14 @@ export async function POST(req: Request) {
     getUserUsualOrders(admin, auth.userId, 3),
   ]);
 
-  const instructions = buildGenieSystemPrompt({ profile, gate, usuals });
+  const replyStyle: ReplyStyle =
+    body.replyStyle === "tanglish" ||
+    body.replyStyle === "hinglish" ||
+    body.replyStyle === "english"
+      ? body.replyStyle
+      : "auto";
+
+  const instructions = buildGenieSystemPrompt({ profile, gate, usuals, replyStyle });
   const modelMessages = await convertToModelMessages(messages);
 
   let lastError: unknown = null;

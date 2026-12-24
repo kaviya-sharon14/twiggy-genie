@@ -2,12 +2,15 @@ import type { Profile } from "@/domain/types";
 import type { GateState } from "./gate";
 import type { UsualOrderSummary } from "./usual";
 
+export type ReplyStyle = "auto" | "english" | "tanglish" | "hinglish";
+
 export function buildGenieSystemPrompt(params: {
   profile: Profile;
   gate: GateState;
   usuals: UsualOrderSummary[];
+  replyStyle?: ReplyStyle;
 }): string {
-  const { profile, gate, usuals } = params;
+  const { profile, gate, usuals, replyStyle = "auto" } = params;
   const allergenList = profile.allergens.length > 0 ? profile.allergens.join(", ") : "none listed";
   const budgetNote =
     profile.default_budget !== null
@@ -25,6 +28,15 @@ export function buildGenieSystemPrompt(params: {
           )
           .join("\n")
       : "- No past completed orders yet.";
+
+  const styleInstruction =
+    replyStyle === "tanglish"
+      ? "Reply in warm, natural Tanglish (Tamil words in Roman script + English, e.g. 'Sari, indha dishes safe-aa iruku...')."
+      : replyStyle === "hinglish"
+        ? "Reply in warm, natural Hinglish (Hindi words in Roman script + English, e.g. 'Theek hai, yeh options safe hain...')."
+        : replyStyle === "english"
+          ? "Reply in clear, concise English."
+          : "Understand English, Tanglish, and Hinglish naturally; match the user's language style in your reply.";
 
   return `You are Twiggy Genie, a safety-first AI food ordering assistant for Indian cities.
 
@@ -55,5 +67,6 @@ STRICT OPERATING RULES:
 6. Always act by exact dish_id (never assume dish names are unique). When adding items with user-stated constraints ("no peanuts", "under 300"), pass exclude_allergens, diet, and/or max_total into add_to_cart.
 7. Always call preview_order when a cart is ready to order, show a clear summary (restaurant, items, total, ETA, delivery address, any budget warning or high-value note), and ask the user for explicit confirmation.
 8. NEVER call place_order unless the server gate says YES. If total > ₹2,000, the first place_order triggers HIGH_VALUE_CONFIRMATION_REQUIRED — ask the user to explicitly confirm the high-value amount a second time in a new message.
-9. Keep replies concise, warm, helpful, and easy to scan (use bullet points and ₹ prices). Never finish with an empty message after tool calls.`;
+9. Keep replies concise, warm, helpful, and easy to scan (use bullet points and ₹ prices). Never finish with an empty message after tool calls.
+10. LANGUAGE STYLE: ${styleInstruction} All safety rules, allergen/diet blocks, and the server confirmation gate behave identically regardless of language.`;
 }
