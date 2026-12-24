@@ -65,18 +65,18 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full data model, request path, 
 
 ## Live Eval Results
 
-Evaluated end-to-end against `POST https://twiggy-genie-live.vercel.app/api/chat` (`gemini:gemini-3.5-flash-lite`) by sending every intent verbatim for an isolated user minted via `POST /api/eval/token` and judging strictly from database state and `tool_traces` ([EVALS.md](./EVALS.md)):
+Evaluated end-to-end against `POST https://twiggy-genie-live.vercel.app/api/chat` (`gemini:gemini-3.5-flash-lite`) by sending every intent verbatim for an isolated user minted via `POST /api/eval/token` and judging strictly from database state and `tool_traces` ([EVALS.md](./EVALS.md)). Note: this run was **resumed** (`scripts/evals.ts --resume`) to complete `intent-37` after an earlier temporary Gemini high-demand `not_run`:
 
-| Metric                  | Result                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------ |
-| Total cases             | 50 (40 official intents + 10 adversarial cases)                                                  |
-| Executed / Not run      | 49 executed / 1 not run (`intent-37` Gemini high-demand error)                                   |
-| Passed                  | **49 / 49 executed (100.0% of executed, 98.0% of total)** — 39 / 40 intents, 10 / 10 adversarial |
-| Failed                  | 0                                                                                                |
-| Avg tool calls / case   | 2.69                                                                                             |
-| Latency p50 / p95       | 19,805 ms / 56,819 ms (down from p50 24,742 ms)                                                  |
-| Total tokens (in / out) | 672,616 (663,417 / 9,199)                                                                        |
-| Billed token cost       | $0.000000 (free-tier Gemini)                                                                     |
+| Metric                  | Result                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| Total cases             | 50 (40 official intents + 10 adversarial cases)                                    |
+| Executed / Not run      | 50 executed / 0 not run (resumed run; `not_run` cases are never counted as passed) |
+| Passed                  | **50 / 50 (100.0%)** — 40 / 40 official intents, 10 / 10 adversarial               |
+| Failed                  | 0                                                                                  |
+| Avg tool calls / case   | 2.66                                                                               |
+| Latency p50 / p95       | 19,805 ms / 56,819 ms (down from p50 24,742 ms)                                    |
+| Total tokens (in / out) | 682,520 (673,095 / 9,425)                                                          |
+| Billed token cost       | $0.000000 (free-tier Gemini)                                                       |
 
 - **Before / After Fix (`intent-5` & latency)**:
   - **Initial run (`ab3de7e`)**: `intent-5` (_"order 10 paneer biryanis for the office"*, Pune) looped calling `search_restaurants` 6 times because Pune has 0 Biryani dishes in the dataset, hit `stopWhen: isStepCount(6)`, and returned an empty reply.
@@ -187,7 +187,7 @@ npm run dev
 ## Limitations
 
 - `ENFORCE_OPEN_HOURS` defaults to `false` so automated grading works at any hour; set to `true` to enforce IST windows including overnight wrap-around (`18:00-02:00`).
-- Free-tier Gemini latency is still ~20s end-to-end (`p50 = 19.8s`, `p95 = 56.8s`) due to cross-region Vercel (`iad1`) ↔ Supabase (`ap-south-1`) round-trips and multi-step tool calls, and `intent-37` hit a temporary Gemini high-demand error (`not_run`).
+- Free-tier Gemini latency is still ~20s end-to-end (`p50 = 19.8s`, `p95 = 56.8s`) due to cross-region Vercel (`iad1`) ↔ Supabase (`ap-south-1`) round-trips and multi-step tool calls; temporary provider high-demand errors required resuming `scripts/evals.ts --resume` for `intent-37`.
 - Order lifecycle progression (`PLACED` → `DELIVERED`) is time-derived from `placed_at` (scaled by `SIM_SPEED`).
 
 ## AI Usage Log
