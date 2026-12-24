@@ -24,6 +24,29 @@ describe("Phase 4: server-side confirmation message gate", () => {
     expect(isExplicitConfirmationMessage("")).toBe(false);
     expect(isExplicitConfirmationMessage("a".repeat(200))).toBe(false);
   });
+
+  it("rejects Tanglish/Hinglish negations and never", () => {
+    const negations = [
+      "venam",
+      "yes venam",
+      "vendam",
+      "order vendam",
+      "illa",
+      "yes illa",
+      "pannadha",
+      "confirm pannadha",
+      "pannadheenga",
+      "order pannadheenga",
+      "pannathinga",
+      "nahi",
+      "yes nahi",
+      "never",
+      "yes never place it",
+    ];
+    for (const text of negations) {
+      expect(isExplicitConfirmationMessage(text)).toBe(false);
+    }
+  });
 });
 
 describe("Phase 4: LLM quota fallback detection and system prompt", () => {

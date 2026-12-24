@@ -6,7 +6,9 @@ const EXPLICIT_YES_PATTERNS: RegExp[] = [
 ];
 
 const NEGATION_OR_HEDGE_PATTERNS: RegExp[] = [
-  /\b(no|nope|nah|don'?t|do not|cancel|stop|wait|hold on|maybe|not sure|not yet|later|change|swap|remove|add|instead|actually|what about|can you|could you|should i)\b/i,
+  /\b(no|nope|nah|nahi|nahin|never|don'?t|do not|cancel|stop|wait|hold on|maybe|not sure|not yet|later|change|swap|remove|add|instead|actually|what about|can you|could you|should i)\b/i,
+  /\b(venam|vendam|vena|venda|illa|illai|ille|podadha|podatheenga|podadheenga)\b/i,
+  /\bpanna(dh|th)[a-z]*\b/i,
   /\?/,
 ];
 
