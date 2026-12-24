@@ -48,7 +48,7 @@ create table if not exists public.dishes (
   name text not null,
   veg_type text not null check (veg_type in ('veg', 'egg', 'nonveg')),
   jain_friendly boolean not null default false,
-  spice_level integer not null check (spice_level between 1 and 5),
+  spice_level integer not null check (spice_level between 0 and 5),
   allergens text[] not null default '{}'::text[],
   price integer not null check (price > 0),
   prep_minutes integer not null check (prep_minutes > 0),
