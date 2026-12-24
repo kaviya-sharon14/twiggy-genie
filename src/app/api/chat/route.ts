@@ -130,7 +130,7 @@ export async function POST(req: Request) {
         instructions,
         messages: modelMessages,
         tools,
-        stopWhen: isStepCount(6),
+        stopWhen: isStepCount(8),
         onFinish: async ({ text, usage }) => {
           const latencyMs = Date.now() - startedAt;
           const inputTokens = usage?.inputTokens ?? 0;
