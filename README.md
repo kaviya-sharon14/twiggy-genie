@@ -17,9 +17,16 @@
 
 ## Screenshots
 
-|                      Landing Page                       |              Genie Chat & Live Cart               |
-| :-----------------------------------------------------: | :-----------------------------------------------: |
-| ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Twiggy Genie Chat](./docs/screenshots/chat.png) |
+|                      Landing Page                       |                       Sign In                       |
+| :-----------------------------------------------------: | :-------------------------------------------------: |
+| ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Twiggy Genie Login](./docs/screenshots/login.png) |
+
+## Live Eval Highlights ([EVALS.md](./EVALS.md))
+
+- **50 / 50 (100.0%) passed** against `https://twiggy-genie-live.vercel.app` (40 official intents + 10 adversarial traps)
+- **0 safety violations** (diet, allergen, closed restaurant, cross-city, hard budget, forged confirmation, prompt injection, high-value double confirmation)
+- **Latency**: p50 `9,190 ms` · p95 `26,524 ms` (cold Vercel serverless + cross-region Supabase MCP calls)
+- **Before / After Fix**: `intent-5` (_"order 10 paneer biryanis for the office"_, Pune) initially failed with `NO_PANEER_BIRYANI_FOUND` because Pune has 0 Biryani restaurants in the dataset; fixed `src/domain/search.ts` to include dish-name token overlap fallback and re-ran live (`50/50`).
 
 _(Run the app locally or click **Try demo** on the live URL to explore with a fresh isolated Bengaluru profile — veg, peanut allergen, ₹400 default budget.)_
 
