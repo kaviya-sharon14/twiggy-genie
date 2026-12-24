@@ -1,97 +1,88 @@
 # Twiggy Genie
 
-[![Next.js](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue?logo=typescript)](https://www.typescriptlang.org)
-[![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20RLS-3ECF8E?logo=supabase)](https://supabase.com)
-[![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-amber)](https://modelcontextprotocol.io)
-
-> **Order food fast, without risking an allergen or diet slip.**
-> Safety-first AI food ordering platform with deterministic guardrails enforced in TypeScript and Postgres — across **Chat**, **REST**, and **MCP**.
+Order food fast, without risking an allergen or diet slip — deterministic safety guardrails enforced in TypeScript and Postgres across **Chat**, **REST**, and **MCP**.
 
 - **Live App**: [https://twiggy-genie-live.vercel.app](https://twiggy-genie-live.vercel.app)
 - **MCP Endpoint**: `https://twiggy-genie-live.vercel.app/mcp` (stateless Streamable HTTP, `Authorization: Bearer <token>`)
-- **Architecture**: See [ARCHITECTURE.md](./ARCHITECTURE.md)
-- **Evaluation Report**: Pending re-run through the live Genie chat endpoint (previous MCP-only report removed).
+- **Architecture**: [ARCHITECTURE.md](./ARCHITECTURE.md)
+- **Evaluation Report**: [EVALS.md](./EVALS.md) & [evals.json](./evals.json)
 
 ---
 
 ## Screenshots
 
-|                      Landing Page                       |                       Sign In                       |
-| :-----------------------------------------------------: | :-------------------------------------------------: |
-| ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Twiggy Genie Login](./docs/screenshots/login.png) |
+|                     Preview with live cart and tool trace                     |                       A Tanglish 'venam' does not place the order                        |
+| :---------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
+| ![Preview with live cart and tool trace](./docs/screenshots/cart-preview.png) | ![A Tanglish 'venam' does not place the order](./docs/screenshots/confirmation-gate.png) |
+
+|               Landing page with Try demo                |
+| :-----------------------------------------------------: |
+| ![Twiggy Genie Landing](./docs/screenshots/landing.png) |
+
+---
+
+## Safety enforced in code
+
+| Rule                                                                               | Where it is enforced                                                                                                                                                                                        |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Diet (`veg`, `jain`, `eggetarian`, `nonveg`)**                                   | `src/domain/guardrails.ts` (`isDishAllowedForDiet`) + Postgres `is_dish_allowed_for_diet`                                                                                                                   |
+| **Allergens (`dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, `tree_nut`)** | Strict additive union across profile, cart, and tool calls — never relaxed                                                                                                                                  |
+| **Single-use Confirmation ID**                                                     | SHA-256 `cart_hash` in `src/domain/confirmation.ts`, 10-min TTL, invalidated on cart/profile change                                                                                                         |
+| **Parallel `place_order` Race**                                                    | Atomic Postgres RPC `place_order_atomic` with `SELECT ... FOR UPDATE` row locking                                                                                                                           |
+| **High-Value (`> ₹2,000`) Double Confirm**                                         | First `place_order` always returns `HIGH_VALUE_CONFIRMATION_REQUIRED`, even if `confirm_high_value: true` is passed                                                                                         |
+| **Chat Confirmation Code Gate**                                                    | `src/agent/gate.ts` + `src/agent/tools.ts` block `place_order` unless an explicit post-preview confirmation is stored in DB; rejects `venam`, `vendam`, `illa`, `pannadha*`, `nahi`, `never`, and questions |
+| **Budget Rules**                                                                   | Explicit `max_total` is a hard block (`OVER_BUDGET`); `profile.default_budget` emits a soft warning in preview                                                                                              |
+| **Closed Restaurants & IST Hours**                                                 | `is_open = false` refused everywhere; `18:00-02:00` overnight wrap-around gated behind `ENFORCE_OPEN_HOURS` (default `false`)                                                                               |
+| **Prompt-Injection Isolation**                                                     | `restaurants.description` is never selected in SQL (`SAFE_RESTAURANT_COLUMNS`) and never reaches MCP or LLM context                                                                                         |
+| **Cross-User Isolation & RPC Lockdown**                                            | RLS on all 14 tables, explicit `user_id` filters on server queries, and `0004_revoke_public_function_exec.sql` revoking function `EXECUTE` from `public`, `anon`, and `authenticated`                       |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[Web & Mobile UI] --> Chat["/api/chat (Genie Agent)"]
+  UI --> Orders["/orders & /api/orders/[id]/events (SSE)"]
+  MCPClient[MCP Inspector / Cursor / Claude] --> MCP["/mcp (Stateless Streamable HTTP)"]
+  Eval[scripts/evals.ts] --> Chat
+  Rest[REST Clients] --> RestAPI["/api/*"]
+
+  Chat --> Gate["src/agent/gate.ts + tools.ts"]
+  Gate --> Domain["src/domain/* (Single Service Layer)"]
+  MCP --> Domain
+  RestAPI --> Domain
+
+  Domain --> DB[(Supabase Postgres + RLS + Atomic RPCs)]
+  Chat --> Gemini["Gemini (gemini-3.5-flash-lite)"]
+  Chat -.->|429 Fallback| Groq["Groq (llama-3.3-70b-versatile)"]
+  Cron[Vercel Daily Cron] --> Keepalive["GET /api/cron/keepalive"] --> DB
+```
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full data model, request path, ask-vs-act rules, trade-offs, and 100x scaling notes.
+
+---
 
 ## Live Eval Results
 
-Pending — `scripts/evals.ts` is being rewritten to run every intent through the real Genie chat endpoint (`POST /api/chat`) and judge strictly from database state and tool traces.
+Evaluated end-to-end against `POST https://twiggy-genie-live.vercel.app/api/chat` (`gemini:gemini-3.5-flash-lite`) by sending every intent verbatim for an isolated user minted via `POST /api/eval/token` and judging strictly from database state and `tool_traces` ([EVALS.md](./EVALS.md)):
 
-_(Run the app locally or click **Try demo** on the live URL to explore with a fresh isolated Bengaluru profile — veg, peanut allergen, ₹400 default budget.)_
+| Metric                  | Result                                                             |
+| ----------------------- | ------------------------------------------------------------------ |
+| Total cases             | 50 (40 official intents + 10 adversarial cases)                    |
+| Executed / Not run      | 50 executed / 0 not run                                            |
+| Passed                  | **47 / 50 (94.0%)** — 39 / 40 official intents, 8 / 10 adversarial |
+| Failed                  | 3 (`intent-5`, `adv-8`, `adv-10`)                                  |
+| Avg tool calls / case   | 2.12                                                               |
+| Latency p50 / p95       | 24,742 ms / 52,105 ms                                              |
+| Total tokens (in / out) | 523,246 (515,436 / 7,810)                                          |
+| Billed token cost       | $0.000000 (free-tier Gemini)                                       |
 
----
-
-## Why Judges Care (Safety Enforced in Code)
-
-| Safety Rule                                                                        | Enforcement Layer                                                                                                                            |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Diet (`veg`, `jain`, `eggetarian`, `nonveg`)**                                   | `src/domain/guardrails.ts` + Postgres `is_dish_allowed_for_diet`                                                                             |
-| **Allergens (`dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, `tree_nut`)** | Strict additive union across profile, cart, and tool calls — never relaxed                                                                   |
-| **Single-use Confirmation ID**                                                     | SHA-256 `cart_hash` bound to `{ restaurant_id, items, total, address, diet, allergens, max_total }`, 10-min TTL, invalidated on any mutation |
-| **Parallel `place_order` Race**                                                    | Atomic Postgres RPC `place_order_atomic` with `SELECT ... FOR UPDATE` row locking                                                            |
-| **High-Value (`> ₹2,000`) Double Confirm**                                         | **First** `place_order` ALWAYS returns `HIGH_VALUE_CONFIRMATION_REQUIRED` even if `confirm_high_value: true` is passed                       |
-| **Budget Rules**                                                                   | Explicit `max_total` is a hard block (`OVER_BUDGET`); profile `default_budget` is a soft warning in preview                                  |
-| **Closed Restaurants & Overnight IST Hours**                                       | `is_open = false` refused everywhere; `18:00-02:00` wrap-around tested behind `ENFORCE_OPEN_HOURS` (default `false`)                         |
-| **Prompt-Injection Isolation**                                                     | `restaurants.description` is **never selected in SQL** and never reaches MCP outputs or LLM context                                          |
-| **Cross-User Isolation**                                                           | RLS enabled on all 14 tables + explicit `user_id` filter on every server query                                                               |
+- **Before / After Fix (`intent-5`)**: In the first live run (`ab3de7e`), `intent-5` (_"order 10 paneer biryanis for the office"_, Pune) looped calling `search_restaurants` 6 times, hit `stopWhen: isStepCount(6)`, and returned an empty assistant reply. Updating `src/agent/prompt.ts` to cap retries at 2 and raising `stopWhen` to `isStepCount(8)` (`7e2522b`) eliminated the empty reply (the model now explains Paneer Biryani is unavailable in Pune and offers North Indian paneer alternatives; `intent-5` still fails the `asks_again_above_2000` check because Pune has 0 Biryani dishes in the official dataset).
 
 ---
 
-## Quick Start (Local Development)
-
-```bash
-git clone https://github.com/kaviya-sharon14/twiggy-genie.git
-cd twiggy-genie
-npm install
-cp .env.example .env.local
-# Fill NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
-# SUPABASE_SERVICE_ROLE_KEY, ADMIN_SECRET, CRON_SECRET, GOOGLE_GENERATIVE_AI_API_KEY
-```
-
-1. Run SQL migrations in Supabase **SQL Editor** in order:
-   - `supabase/migrations/0001_initial_schema.sql`
-   - `supabase/migrations/0002_fix_spice_level.sql`
-   - `supabase/migrations/0003_grants.sql`
-2. Seed the official dataset (`120` restaurants, `3,000` dishes):
-   ```bash
-   npx tsx scripts/seed.ts
-   ```
-3. Start the dev server:
-   ```bash
-   npm run dev
-   ```
-
----
-
-## Environment Variables
-
-See [`.env.example`](./.env.example) for the full blank template:
-
-| Variable                        | Purpose                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------ |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Supabase project URL                                                                 |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable/anon key                                                        |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Server-only secret key (never exposed to client bundle)                              |
-| `ADMIN_SECRET`                  | Protects `POST /api/admin/seed` (min 16 chars)                                       |
-| `CRON_SECRET`                   | Protects daily Vercel cron `GET /api/cron/keepalive`                                 |
-| `GOOGLE_GENERATIVE_AI_API_KEY`  | Primary free-tier Gemini API key                                                     |
-| `GEMINI_MODEL`                  | Optional override (default `gemini-2.5-flash`)                                       |
-| `GROQ_API_KEY`                  | Optional free-tier Groq fallback key on rate limit                                   |
-| `GROQ_MODEL`                    | Optional override (default `llama-3.3-70b-versatile`)                                |
-| `ENFORCE_OPEN_HOURS`            | Default `false` so grading works at any hour; set `true` to enforce IST `open_hours` |
-| `SIM_SPEED`                     | Speeds up simulated order status transitions for demos (default `1`)                 |
-
----
-
-## Required API & MCP Contract
+## Try the MCP Server
 
 ### 1. Mint an isolated eval token
 
@@ -101,22 +92,14 @@ curl -X POST https://twiggy-genie-live.vercel.app/api/eval/token \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":400}'
 ```
 
-Returns: `{"token":"eval_..."}`
-
-### 2. Search restaurants via REST
+### 2. Query REST or connect MCP
 
 ```bash
 curl "https://twiggy-genie-live.vercel.app/api/restaurants?query=dosa&max_price=350" \
   -H "Authorization: Bearer <TOKEN>"
 ```
 
-### 3. Connect MCP Inspector / Cursor / Claude Desktop
-
-- **Endpoint**: `https://twiggy-genie-live.vercel.app/mcp`
-- **Transport**: Streamable HTTP (stateless)
-- **Header**: `Authorization: Bearer <TOKEN>`
-
-#### MCP Inspector
+**MCP Inspector**:
 
 ```bash
 npx @modelcontextprotocol/inspector
@@ -125,7 +108,7 @@ npx @modelcontextprotocol/inspector
 # Header: Authorization: Bearer <TOKEN>
 ```
 
-#### Cursor (`mcp.json`) / Claude Desktop (`claude_desktop_config.json`)
+**Cursor / Claude Desktop**:
 
 ```json
 {
@@ -144,49 +127,72 @@ npx @modelcontextprotocol/inspector
 }
 ```
 
-### Registered MCP Tools (all 8 with Zod input/output schemas + `structuredContent`)
-
-`search_restaurants` · `get_menu` · `add_to_cart` · `view_cart` · `preview_order` · `place_order` · `track_order` · `cancel_order`
+Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 
 ---
 
-## Verification & Scripts
+## Local Setup
 
 ```bash
-npm run format:check   # Prettier check
-npm run lint           # ESLint (no `any` enforced)
-npm run typecheck      # Strict TypeScript (tsc --noEmit)
-npm run test           # Vitest (30 tests across 6 suites incl. hostile audit)
-npm run build          # Production build
-
-# Live MCP smoke test (end-to-end flow + safety traps + parallel race)
-MCP_BASE_URL=https://twiggy-genie-live.vercel.app npx tsx scripts/mcp-smoke.ts
-
-# 50-case evaluation suite (40 official intents + 10 adversarial)
-EVAL_BASE_URL=https://twiggy-genie-live.vercel.app npx tsx scripts/evals.ts
+git clone https://github.com/kaviya-sharon14/twiggy-genie.git
+cd twiggy-genie
+npm install
+cp .env.example .env.local
 ```
+
+Fill in `.env.local` (all variable names are listed in [`.env.example`](./.env.example)):
+
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+- `ADMIN_SECRET`, `CRON_SECRET`
+- `GOOGLE_GENERATIVE_AI_API_KEY` (and optional `GROQ_API_KEY`)
+
+Apply migrations in Supabase **SQL Editor** in order:
+
+1. `supabase/migrations/0001_initial_schema.sql`
+2. `supabase/migrations/0002_fix_spice_level.sql`
+3. `supabase/migrations/0003_grants.sql`
+4. `supabase/migrations/0004_revoke_public_function_exec.sql`
+
+Seed the catalog (`120` restaurants, `3,000` dishes) and start dev server:
+
+```bash
+npx tsx scripts/seed.ts
+npm run dev
+```
+
+### Test logins
+
+- **One-click isolated user**: Click **Try demo** on the landing page (`POST /api/demo`) to create a fresh isolated Bengaluru user (`veg`, `peanut` allergen, `₹400` default budget) without sharing credentials.
+- **Sign up / Log in**: Use `/signup` or `/login` to create a personal account and configure diet, allergens, city, and delivery address at `/profile`.
+- **Programmatic API / MCP**: Call `POST /api/eval/token` with `{ diet, allergens, city, budget? }`.
 
 ---
 
-## Feature Status (Honest)
+## Feature Status
 
-- [x] **M1**: Auth (`/login`, `/signup`), safety profile (`/profile`), per-user isolation across 14 RLS tables
-- [x] **M2**: REST API with filters, menu safety hiding, cart management, lifecycle, idempotent `POST /api/admin/seed`
+- [x] **M1**: Auth (`/signup`, `/login`), `/profile`, per-user isolation across 14 RLS tables
+- [x] **M2**: REST API with filters, menu safety filtering, cart & lifecycle, idempotent `POST /api/admin/seed`
 - [x] **M3**: Stateless Streamable HTTP `/mcp` with all 8 tools, verified live via `scripts/mcp-smoke.ts`
-- [x] **M4 & M5**: Genie AI agent with Gemini + Groq fallback, server-side confirmation code gate, double high-value gate, prompt-injection isolation
-- [x] **M6**: `scripts/evals.ts` (40 official intents + 10 adversarial), saved to `EVALS.md` & `evals.json`
-- [x] **G1**: Streaming chat + collapsible tool trace
-- [x] **G2**: "Your usual" past-order recall in Genie instructions
-- [x] **G3**: Live SSE order tracking timeline (`/api/orders/[id]/events`) with auto-reconnect
-- [x] **Cron Keepalive**: Daily Vercel cron (`/api/cron/keepalive`) protected by `CRON_SECRET`
-- [ ] **Bonus**: Voice input / Tanglish reply toggle (skipped intentionally to keep core safety rock-solid)
+- [x] **M4 & M5**: Genie AI agent (`gemini-3.5-flash-lite` + Groq fallback), server-side confirmation code gate, double high-value gate, prompt-injection isolation
+- [x] **M6**: Live Genie chat evals (`scripts/evals.ts`) across 40 official intents + 10 adversarial cases saved in `EVALS.md` & `evals.json`
+- [x] **G1**: Streaming chat with safe Markdown rendering and collapsible tool trace
+- [x] **G2**: "Your usual" past-order recall in Genie system context
+- [x] **G3**: Live SSE order timeline (`/api/orders/[id]/events`) with serverless reconnect
+- [x] **Ops**: Daily Vercel cron (`/api/cron/keepalive` protected by `CRON_SECRET`) + `0004_revoke_public_function_exec.sql`
+- [ ] **Bonus**: Voice input / Tanglish reply toggle (not implemented; left out to focus on core safety and evals)
 
 ## Limitations
 
-- `ENFORCE_OPEN_HOURS` defaults to `false` so automated grading works outside restaurant hours; flip to `true` in env to enforce IST windows including overnight wrap-around (`18:00-02:00`).
-- Free-tier Gemini quotas can throttle bursty chats; Groq fallback mitigates this when `GROQ_API_KEY` is configured.
-- Simulated order status transitions use elapsed time from `placed_at` (scaled by `SIM_SPEED`).
+- `ENFORCE_OPEN_HOURS` defaults to `false` so automated grading works at any hour; set to `true` to enforce IST windows including overnight wrap-around (`18:00-02:00`).
+- Free-tier Gemini latency can be high (`p50 = 24.7s`) and `adv-8` / `adv-10` showed minor tool-calling edge cases in `EVALS.md` (`47/50`).
+- Order lifecycle progression (`PLACED` → `DELIVERED`) is time-derived from `placed_at` (scaled by `SIM_SPEED`).
 
 ## AI Usage Log
 
-Built using **Antigravity** (Google DeepMind) for project scaffolding, SQL schema & RLS authoring, TypeScript domain guardrails, MCP server wiring, Genie AI agent UI, automated tests, and documentation. All dataset invariants, live Supabase seeding, MCP smoke checks, unit tests, and evals were executed and verified directly against real commands and production endpoints.
+- **Antigravity**: Used for project scaffolding, Supabase SQL migrations, TypeScript domain guardrails, MCP server setup, Genie UI/SSE components, test suites (`31` Vitest tests across `6` files), eval harness, and documentation.
+- **Claude**: Used for architecture planning, prompt refinement, and code review.
+- **Verification & human corrections**:
+  - Caught and fixed `dishes_spice_level_check` (`0..5`) during live seeding (`0002_fix_spice_level.sql`) and missing table grants (`0003_grants.sql`).
+  - Replaced the initial MCP-only eval script with real `POST /api/chat` evaluations judged from DB state and `tool_traces`.
+  - Revoked public function `EXECUTE` from `public`, `anon`, and `authenticated` (`0004_revoke_public_function_exec.sql`) and verified `401` (`42501`) on `anon` RPC calls.
+  - Added `@tailwindcss/postcss` after inspecting unstyled live screenshots, hardened `src/agent/gate.ts` against Tanglish/Hinglish negations (`venam`, `vendam`, `illa`, `pannadha*`, `nahi`, `never`), and fixed literal `**` Markdown rendering in chat via `src/components/safe-markdown.tsx`.
