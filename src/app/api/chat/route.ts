@@ -6,6 +6,7 @@ import { buildGenieSystemPrompt } from "@/agent/prompt";
 import { buildGenieTools, type RecordedToolTrace } from "@/agent/tools";
 import { getUserUsualOrders } from "@/agent/usual";
 import { getProfileByUserId } from "@/domain/search";
+import { logAuditEvent } from "@/server/audit";
 import { getRequestAuth } from "@/server/auth";
 import { createAdminSupabase } from "@/server/supabase";
 
@@ -56,6 +57,7 @@ async function ensureChatSession(
 }
 
 export async function POST(req: Request) {
+  const startedAt = Date.now();
   const auth = await getRequestAuth(req);
   if (!auth) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
@@ -129,7 +131,12 @@ export async function POST(req: Request) {
         messages: modelMessages,
         tools,
         stopWhen: isStepCount(6),
-        onFinish: async ({ text }) => {
+        onFinish: async ({ text, usage }) => {
+          const latencyMs = Date.now() - startedAt;
+          const inputTokens = usage?.inputTokens ?? 0;
+          const outputTokens = usage?.outputTokens ?? 0;
+          const totalTokens = inputTokens + outputTokens;
+
           try {
             await admin.from("chat_messages").insert({
               session_id: sessionId,
@@ -143,6 +150,21 @@ export async function POST(req: Request) {
               .update({ updated_at: new Date().toISOString() })
               .eq("id", sessionId)
               .eq("user_id", auth.userId);
+            await logAuditEvent(admin, {
+              userId: auth.userId,
+              source: "agent",
+              action: "chat_turn",
+              status: "ok",
+              metadata: {
+                session_id: sessionId,
+                model: `${candidate.provider}:${candidate.modelId}`,
+                input_tokens: inputTokens,
+                output_tokens: outputTokens,
+                total_tokens: totalTokens,
+                tool_calls: traces.length,
+                latency_ms: latencyMs,
+              },
+            });
           } catch {
             // Do not break streaming finish if persistence fails.
           }
@@ -153,6 +175,13 @@ export async function POST(req: Request) {
         headers: {
           "X-Twiggy-Session-Id": sessionId,
           "X-Twiggy-Model": `${candidate.provider}:${candidate.modelId}`,
+        },
+        onError: (err) => {
+          if (isRateLimitOrQuotaError(err)) {
+            return "QUOTA_EXHAUSTED: Free AI quota reached. Please try again shortly or browse/order directly.";
+          }
+          const msg = err instanceof Error ? err.message : "Unexpected AI provider error.";
+          return `AGENT_ERROR: ${msg.slice(0, 240)}`;
         },
       });
     } catch (err) {

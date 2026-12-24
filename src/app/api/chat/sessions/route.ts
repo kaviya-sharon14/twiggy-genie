@@ -29,14 +29,27 @@ export async function GET(req: Request) {
         return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
       }
 
-      const { data: messages } = await admin
-        .from("chat_messages")
-        .select("id, role, content, tool_traces, created_at")
-        .eq("session_id", sessionId)
-        .eq("user_id", auth.userId)
-        .order("created_at", { ascending: true });
+      const [{ data: messages }, { data: usageRows }] = await Promise.all([
+        admin
+          .from("chat_messages")
+          .select("id, role, content, tool_traces, created_at")
+          .eq("session_id", sessionId)
+          .eq("user_id", auth.userId)
+          .order("created_at", { ascending: true }),
+        admin
+          .from("audit_log")
+          .select("metadata, created_at")
+          .eq("user_id", auth.userId)
+          .eq("action", "chat_turn")
+          .contains("metadata", { session_id: sessionId })
+          .order("created_at", { ascending: true }),
+      ]);
 
-      return NextResponse.json({ session, messages: messages ?? [] });
+      return NextResponse.json({
+        session,
+        messages: messages ?? [],
+        usage: (usageRows ?? []).map((u) => u.metadata),
+      });
     }
 
     const { data: sessions } = await admin

@@ -34,7 +34,7 @@ export const aiEnvSchema = z.object({
   GEMINI_MODEL: z
     .string()
     .optional()
-    .transform((v) => (v && v.trim() ? v.trim() : "gemini-2.5-flash")),
+    .transform((v) => (v && v.trim() ? v.trim() : "gemini-3.5-flash-lite")),
   GROQ_API_KEY: z.string().optional().default(""),
   GROQ_MODEL: z
     .string()

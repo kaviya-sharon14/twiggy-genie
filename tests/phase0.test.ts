@@ -129,7 +129,7 @@ describe("Phase 0: environment validation", () => {
     const ai = parseAiEnv({
       GOOGLE_GENERATIVE_AI_API_KEY: "test-gemini-key",
     });
-    expect(ai.GEMINI_MODEL).toBe("gemini-2.5-flash");
+    expect(ai.GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
     expect(ai.GROQ_MODEL).toBe("llama-3.3-70b-versatile");
 
     const flags = parseFeatureFlags({});
