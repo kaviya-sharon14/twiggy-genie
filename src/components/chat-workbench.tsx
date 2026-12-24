@@ -20,6 +20,7 @@ import type { Profile } from "@/domain/types";
 import { Button } from "@/components/ui/button";
 import { CartPanel } from "@/components/cart-panel";
 import { OrderTracker } from "@/components/order-tracker";
+import { SafeMarkdown } from "@/components/safe-markdown";
 
 interface ChatWorkbenchProps {
   profile: Profile;
@@ -340,9 +341,13 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
                         : "max-w-[90%] rounded-2xl rounded-tl-sm border border-stone-200 bg-stone-50 px-4 py-2.5 text-sm text-stone-900 dark:border-stone-800 dark:bg-stone-950 dark:text-stone-100"
                     }
                   >
-                    <div className="whitespace-pre-wrap leading-relaxed">
-                      {textParts.map((p) => p.text).join("")}
-                    </div>
+                    {isUser ? (
+                      <div className="whitespace-pre-wrap leading-relaxed">
+                        {textParts.map((p) => p.text).join("")}
+                      </div>
+                    ) : (
+                      <SafeMarkdown content={textParts.map((p) => p.text).join("")} />
+                    )}
                     {!isUser && <ToolTraceAccordion parts={toolParts} />}
                   </div>
                 </div>
