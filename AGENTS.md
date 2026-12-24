@@ -89,7 +89,7 @@ README.md  ARCHITECTURE.md  AGENTS.md  .env.example
 - [x] Phase 0: Scaffold Next.js + TS + Tailwind + shadcn/ui + ESLint/Prettier + Vitest, extract `/data` JSONs + `/data/README.md` (remove CSVs, ignore prompt/zip), env validation, `.env.example`, first commit, push to new public GitHub repo.
 - [x] Phase 1: Supabase project setup, SQL migrations with RLS + atomic RPCs, seed script + `POST /api/admin/seed`, Supabase Auth (sign up/login) + profile page.
 - [x] Phase 2: Domain services (`guardrails`, `confirmation`, `eta`, `cart`, `orders`, `search`), REST API routes, `POST /api/eval/token`, comprehensive Vitest safety & isolation test suite.
-- [ ] Phase 3: Stateless Streamable HTTP `/mcp` server with all 8 tools, `scripts/mcp-smoke.ts`, first Vercel deployment + live MCP Inspector verification.
+- [x] Phase 3: Stateless Streamable HTTP `/mcp` server with all 8 tools, `scripts/mcp-smoke.ts`, first Vercel deployment + live MCP Inspector verification.
 - [ ] Phase 4: Genie AI agent (Gemini free-tier + Groq fallback, server-side confirmation code gate, tool trace, chat persistence, "your usual") + chat/cart/SSE tracking UI.
 - [ ] Phase 5: `scripts/evals.ts` running 40 official intents + 10 adversarial cases against live Vercel URL, saving `EVALS.md` and `evals.json`, fixing at least 1 real failure and recording before/after.
 - [ ] Phase 6: Design polish (landing page, "Try demo", mobile bottom sheet, dark mode, accessibility, empty/loading/error states).
