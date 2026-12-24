@@ -45,7 +45,7 @@ export function getModelCandidates(): ModelCandidate[] {
 
 export function isRateLimitOrQuotaError(err: unknown): boolean {
   const text = err instanceof Error ? `${err.name} ${err.message}` : String(err);
-  return /(429|rate.?limit|quota|resource.?exhausted|too many requests|overloaded|capacity)/i.test(
+  return /(429|503|rate.?limit|quota|resource.?exhausted|too many requests|overloaded|high demand|temporarily unavailable|capacity)/i.test(
     text
   );
 }

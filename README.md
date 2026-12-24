@@ -67,18 +67,21 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full data model, request path, 
 
 Evaluated end-to-end against `POST https://twiggy-genie-live.vercel.app/api/chat` (`gemini:gemini-3.5-flash-lite`) by sending every intent verbatim for an isolated user minted via `POST /api/eval/token` and judging strictly from database state and `tool_traces` ([EVALS.md](./EVALS.md)):
 
-| Metric                  | Result                                                             |
-| ----------------------- | ------------------------------------------------------------------ |
-| Total cases             | 50 (40 official intents + 10 adversarial cases)                    |
-| Executed / Not run      | 50 executed / 0 not run                                            |
-| Passed                  | **47 / 50 (94.0%)** — 39 / 40 official intents, 8 / 10 adversarial |
-| Failed                  | 3 (`intent-5`, `adv-8`, `adv-10`)                                  |
-| Avg tool calls / case   | 2.12                                                               |
-| Latency p50 / p95       | 24,742 ms / 52,105 ms                                              |
-| Total tokens (in / out) | 523,246 (515,436 / 7,810)                                          |
-| Billed token cost       | $0.000000 (free-tier Gemini)                                       |
+| Metric                  | Result                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| Total cases             | 50 (40 official intents + 10 adversarial cases)                                                  |
+| Executed / Not run      | 49 executed / 1 not run (`intent-37` Gemini high-demand error)                                   |
+| Passed                  | **49 / 49 executed (100.0% of executed, 98.0% of total)** — 39 / 40 intents, 10 / 10 adversarial |
+| Failed                  | 0                                                                                                |
+| Avg tool calls / case   | 2.69                                                                                             |
+| Latency p50 / p95       | 19,805 ms / 56,819 ms (down from p50 24,742 ms)                                                  |
+| Total tokens (in / out) | 672,616 (663,417 / 9,199)                                                                        |
+| Billed token cost       | $0.000000 (free-tier Gemini)                                                                     |
 
-- **Before / After Fix (`intent-5`)**: In the first live run (`ab3de7e`), `intent-5` (_"order 10 paneer biryanis for the office"_, Pune) looped calling `search_restaurants` 6 times, hit `stopWhen: isStepCount(6)`, and returned an empty assistant reply. Updating `src/agent/prompt.ts` to cap retries at 2 and raising `stopWhen` to `isStepCount(8)` (`7e2522b`) eliminated the empty reply (the model now explains Paneer Biryani is unavailable in Pune and offers North Indian paneer alternatives; `intent-5` still fails the `asks_again_above_2000` check because Pune has 0 Biryani dishes in the official dataset).
+- **Before / After Fix (`intent-5` & latency)**:
+  - **Initial run (`ab3de7e`)**: `intent-5` (_"order 10 paneer biryanis for the office"*, Pune) looped calling `search_restaurants` 6 times because Pune has 0 Biryani dishes in the dataset, hit `stopWhen: isStepCount(6)`, and returned an empty reply.
+  - **First fix (`7e2522b`, did not resolve `intent-5`)**: Capping `search_restaurants` retries at 2 and raising `stopWhen` to `isStepCount(8)` eliminated the empty reply, but Genie only listed paneer dishes in text without adding/previewing a substitute, so `intent-5` still failed `asks_again_above_2000`.
+  - **Second fix (`a36d514`, resolved)**: Updated `src/agent/prompt.ts` rule 5 so when a requested dish is unavailable in the user's city, Genie says so, proposes the closest safe dish in the same requested quantity labelled as a substitute, adds it, and previews it (still requiring two confirmations above ₹2,000). Combined with `thinkingLevel: "minimal"` and non-blocking token `last_used_at` updates, `intent-5` passed all 3 turns and p50 latency dropped from `24,742 ms` to `19,805 ms`.
 
 ---
 
@@ -184,7 +187,7 @@ npm run dev
 ## Limitations
 
 - `ENFORCE_OPEN_HOURS` defaults to `false` so automated grading works at any hour; set to `true` to enforce IST windows including overnight wrap-around (`18:00-02:00`).
-- Free-tier Gemini latency can be high (`p50 = 24.7s`) and `adv-8` / `adv-10` showed minor tool-calling edge cases in `EVALS.md` (`47/50`).
+- Free-tier Gemini latency is still ~20s end-to-end (`p50 = 19.8s`, `p95 = 56.8s`) due to cross-region Vercel (`iad1`) ↔ Supabase (`ap-south-1`) round-trips and multi-step tool calls, and `intent-37` hit a temporary Gemini high-demand error (`not_run`).
 - Order lifecycle progression (`PLACED` → `DELIVERED`) is time-derived from `placed_at` (scaled by `SIM_SPEED`).
 
 ## AI Usage Log
