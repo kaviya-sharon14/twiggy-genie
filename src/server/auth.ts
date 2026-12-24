@@ -47,11 +47,15 @@ export async function authenticateBearerToken(req: Request): Promise<AuthContext
 
   if (error || !data) return null;
 
-  // Best-effort update of last_used_at
-  await admin
+  // Fire-and-forget last_used_at update to avoid adding a DB round-trip to every request.
+  void admin
     .from("api_tokens")
     .update({ last_used_at: new Date().toISOString() })
-    .eq("id", data.id);
+    .eq("id", data.id)
+    .then(
+      () => undefined,
+      () => undefined
+    );
 
   return {
     userId: data.user_id as string,

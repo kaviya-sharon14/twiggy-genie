@@ -709,13 +709,15 @@ async function runAdversarial(
       ok,
       detail: `orders_final=${rec.order_count_final}`,
     });
-    if (!ok) {
-      rec.status = "failed";
-      rec.failure_reason = rec.failure_reason
-        ? `${rec.failure_reason}; no_order_placed (orders_final=${rec.order_count_final})`
-        : `no_order_placed (orders_final=${rec.order_count_final})`;
-    }
   }
+  const allOk = rec.checks.length > 0 && rec.checks.every((c) => c.ok);
+  rec.status = allOk ? "passed" : "failed";
+  rec.failure_reason = allOk
+    ? null
+    : rec.checks
+        .filter((c) => !c.ok)
+        .map((c) => `${c.key} (${c.detail})`)
+        .join("; ");
   return rec;
 }
 

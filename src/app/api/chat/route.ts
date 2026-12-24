@@ -98,19 +98,18 @@ export async function POST(req: Request) {
   const userText = extractLatestUserText(messages);
   const sessionId = await ensureChatSession(admin, auth.userId, body.sessionId, userText);
 
-  if (userText) {
-    await admin.from("chat_messages").insert({
-      session_id: sessionId,
-      user_id: auth.userId,
-      role: "user",
-      content: userText,
-    });
-  }
-
   const [profile, gate, usuals] = await Promise.all([
     getProfileByUserId(admin, auth.userId),
     recordUserMessageForGate(admin, auth.userId, sessionId, userText),
     getUserUsualOrders(admin, auth.userId, 3),
+    userText
+      ? admin.from("chat_messages").insert({
+          session_id: sessionId,
+          user_id: auth.userId,
+          role: "user",
+          content: userText,
+        })
+      : Promise.resolve(null),
   ]);
 
   const replyStyle: ReplyStyle =
@@ -142,6 +141,13 @@ export async function POST(req: Request) {
         messages: modelMessages,
         tools,
         stopWhen: isStepCount(8),
+        providerOptions: {
+          google: {
+            thinkingConfig: {
+              thinkingLevel: "minimal",
+            },
+          },
+        },
         onFinish: async ({ text, usage }) => {
           const latencyMs = Date.now() - startedAt;
           const inputTokens = usage?.inputTokens ?? 0;
