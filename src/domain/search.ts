@@ -229,21 +229,33 @@ export async function searchRestaurants(
 
   let notFoundNotice: string | null = null;
   if (scoredResults.length === 0 && q) {
-    // Offer close restaurant matches by token overlap when exact search finds nothing (e.g. "Spice House 7").
+    // Offer close restaurant/dish matches by token overlap when exact search finds nothing
+    // (e.g. "Spice House 7" in Bengaluru, or "paneer biryani" in Pune with no Biryani restaurants).
     const closeMatches = restaurants
-      .map((r) => ({ r, overlap: tokenOverlapScore(q, `${r.name} ${r.cuisine}`) }))
-      .filter((x) => x.overlap > 0)
+      .map((r) => {
+        const safePool = (dishesByRestaurant.get(r.id) ?? []).filter(
+          (d) =>
+            isDishAllowedForDiet(effectiveDiet, d.veg_type, d.jain_friendly) &&
+            findBlockedAllergens(d.allergens, effectiveAllergens).length === 0
+        );
+        const restOverlap = tokenOverlapScore(q, `${r.name} ${r.cuisine}`);
+        const matchingSafe = safePool
+          .map((d) => ({ d, overlap: tokenOverlapScore(q, d.name) }))
+          .filter((x) => x.overlap > 0)
+          .sort((a, b) => b.overlap - a.overlap || Number(b.d.rating) - Number(a.d.rating));
+
+        const bestDishOverlap = matchingSafe[0]?.overlap ?? 0;
+        const overlap = Math.max(restOverlap, bestDishOverlap);
+        const chosen = matchingSafe.length > 0 ? matchingSafe.map((x) => x.d) : safePool;
+        return { r, overlap, chosen };
+      })
+      .filter((x) => x.overlap > 0 && x.chosen.length > 0)
       .sort((a, b) => b.overlap - a.overlap || Number(b.r.rating) - Number(a.r.rating))
       .slice(0, 5);
 
     notFoundNotice = `No exact match found for "${input.query}" in ${profile.city}. Here are the closest open options.`;
-    for (const { r, overlap } of closeMatches) {
-      const safeDishes = (dishesByRestaurant.get(r.id) ?? [])
-        .filter(
-          (d) =>
-            isDishAllowedForDiet(effectiveDiet, d.veg_type, d.jain_friendly) &&
-            findBlockedAllergens(d.allergens, effectiveAllergens).length === 0
-        )
+    for (const { r, overlap, chosen } of closeMatches) {
+      const safeDishes = chosen
         .map((d) => ({
           dish_id: d.id,
           name: d.name,
