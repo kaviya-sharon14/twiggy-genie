@@ -15,9 +15,9 @@ Order food fast, without risking an allergen or diet slip — deterministic safe
 | :---------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
 | ![Preview with live cart and tool trace](./docs/screenshots/cart-preview.png) | ![A Tanglish 'venam' does not place the order](./docs/screenshots/confirmation-gate.png) |
 
-|               Landing page with Try demo                |
-| :-----------------------------------------------------: |
-| ![Twiggy Genie Landing](./docs/screenshots/landing.png) |
+|               Landing page with Try demo                |                     Full order flow from MCP Inspector                      |
+| :-----------------------------------------------------: | :-------------------------------------------------------------------------: |
+| ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Full order flow from MCP Inspector](./docs/screenshots/mcp-inspector.png) |
 
 ---
 
