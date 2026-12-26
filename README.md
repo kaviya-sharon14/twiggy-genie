@@ -19,6 +19,10 @@ Order food fast, without risking an allergen or diet slip — deterministic safe
 | :-----------------------------------------------------: | :-------------------------------------------------------------------------: |
 | ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Full order flow from MCP Inspector](./docs/screenshots/mcp-inspector.png) |
 
+|                    Above ₹2,000 asks a second time                    |                      Live order tracking in chat                      |
+| :-------------------------------------------------------------------: | :-------------------------------------------------------------------: |
+| ![Above ₹2,000 asks a second time](./docs/screenshots/high-value.png) | ![Live order tracking in chat](./docs/screenshots/order-tracking.png) |
+
 ---
 
 ## Safety enforced in code
