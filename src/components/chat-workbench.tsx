@@ -231,7 +231,7 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, status]);
+  }, [messages, status, activeOrderId]);
 
   useEffect(() => {
     if (initialPrompt && !sentInitialPrompt.current) {
@@ -433,8 +433,6 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
         {/* Chat column */}
         <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900">
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            {activeOrderId && <OrderTracker orderId={activeOrderId} />}
-
             {messages.length === 0 && (
               <div className="flex h-full flex-col items-center justify-center gap-4 py-12 text-center">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
@@ -510,6 +508,8 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
                 {bannerError ?? error?.message ?? "Something went wrong. Please retry."}
               </div>
             )}
+
+            {activeOrderId && <OrderTracker orderId={activeOrderId} />}
 
             <div ref={scrollEndRef} />
           </div>
