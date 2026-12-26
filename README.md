@@ -15,13 +15,13 @@ Order food fast, without risking an allergen or diet slip — deterministic safe
 | :---------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------: |
 | ![Preview with live cart and tool trace](./docs/screenshots/cart-preview.png) | ![A Tanglish 'venam' does not place the order](./docs/screenshots/confirmation-gate.png) |
 
-|               Landing page with Try demo                |                     Full order flow from MCP Inspector                      |
-| :-----------------------------------------------------: | :-------------------------------------------------------------------------: |
-| ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Full order flow from MCP Inspector](./docs/screenshots/mcp-inspector.png) |
-
 |                    Above ₹2,000 asks a second time                    |                      Live order tracking in chat                      |
 | :-------------------------------------------------------------------: | :-------------------------------------------------------------------: |
 | ![Above ₹2,000 asks a second time](./docs/screenshots/high-value.png) | ![Live order tracking in chat](./docs/screenshots/order-tracking.png) |
+
+|               Landing page with Try demo                |                     Full order flow from MCP Inspector                      |
+| :-----------------------------------------------------: | :-------------------------------------------------------------------------: |
+| ![Twiggy Genie Landing](./docs/screenshots/landing.png) | ![Full order flow from MCP Inspector](./docs/screenshots/mcp-inspector.png) |
 
 ---
 
@@ -192,7 +192,7 @@ npm run dev
 ## Limitations
 
 - `ENFORCE_OPEN_HOURS` defaults to `false` so automated grading works at any hour; set to `true` to enforce IST windows including overnight wrap-around (`18:00-02:00`).
-- Free-tier Gemini latency is still ~20s end-to-end (`p50 = 19.8s`, `p95 = 56.8s`) due to cross-region Vercel (`iad1`) ↔ Supabase (`ap-south-1`) round-trips and multi-step tool calls; temporary provider high-demand errors required resuming `scripts/evals.ts --resume` for `intent-37`.
+- End-to-end chat latency is `p50 = 19,805 ms` and `p95 = 56,819 ms` on the latest resumed eval run (down from `p50 = 24,742 ms` after setting Gemini `thinkingLevel: "minimal"` and making token `last_used_at` updates non-blocking). We did not separately time LLM inference versus database round-trips or Vercel (`iad1`) ↔ Supabase (`ap-south-1`) network latency, so the per-component breakdown is not measured. Temporary Gemini high-demand errors also required resuming `scripts/evals.ts --resume` for `intent-37`.
 - Order lifecycle progression (`PLACED` → `DELIVERED`) is time-derived from `placed_at` (scaled by `SIM_SPEED`).
 
 ## AI Usage Log
