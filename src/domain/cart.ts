@@ -48,25 +48,29 @@ export interface AddToCartInput {
   max_total?: number;
 }
 
-async function getOrCreateCart(admin: SupabaseClient, userId: string): Promise<CartRecord> {
-  const { data: existing } = await admin
+export async function getOrCreateCart(admin: SupabaseClient, userId: string): Promise<CartRecord> {
+  const { error: upsertError } = await admin
+    .from("carts")
+    .upsert({ user_id: userId }, { onConflict: "user_id", ignoreDuplicates: true });
+
+  if (upsertError) {
+    throw new DomainError("BAD_REQUEST", `Could not initialize cart: ${upsertError.message}`, 500);
+  }
+
+  const { data, error: selectError } = await admin
     .from("carts")
     .select("id, user_id, restaurant_id, extra_allergens, diet_override, max_total")
     .eq("user_id", userId)
-    .maybeSingle();
-
-  if (existing) return existing as CartRecord;
-
-  const { data: created, error } = await admin
-    .from("carts")
-    .insert({ user_id: userId })
-    .select("id, user_id, restaurant_id, extra_allergens, diet_override, max_total")
     .single();
 
-  if (error || !created) {
-    throw new DomainError("BAD_REQUEST", `Could not initialize cart: ${error?.message}`, 500);
+  if (selectError || !data) {
+    throw new DomainError(
+      "BAD_REQUEST",
+      `Could not initialize cart: ${selectError?.message ?? "row not found"}`,
+      500
+    );
   }
-  return created as CartRecord;
+  return data as CartRecord;
 }
 
 export async function invalidatePendingConfirmations(

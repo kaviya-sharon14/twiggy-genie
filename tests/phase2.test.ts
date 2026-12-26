@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import { getOrCreateCart } from "@/domain/cart";
 import { computeCartHash, generateConfirmationId } from "@/domain/confirmation";
 import { DomainError } from "@/domain/errors";
 import {
@@ -191,5 +193,90 @@ describe("Phase 2: confirmation hash, lifecycle, and prompt-injection isolation"
       expect(safeCols).not.toBeNull();
       expect(safeCols?.[1]).not.toContain("description");
     }
+  });
+
+  it("getOrCreateCart handles concurrent calls for a new user and returns one cart", async () => {
+    const carts = new Map<
+      string,
+      {
+        id: string;
+        user_id: string;
+        restaurant_id: null;
+        extra_allergens: string[];
+        diet_override: null;
+        max_total: null;
+      }
+    >();
+    let inserts = 0;
+
+    const fakeAdmin = {
+      from: (table: string) => {
+        expect(table).toBe("carts");
+        return {
+          upsert: async (
+            row: { user_id: string },
+            opts?: { onConflict?: string; ignoreDuplicates?: boolean }
+          ) => {
+            expect(opts?.onConflict).toBe("user_id");
+            expect(opts?.ignoreDuplicates).toBe(true);
+            await Promise.resolve();
+            if (!carts.has(row.user_id)) {
+              inserts += 1;
+              carts.set(row.user_id, {
+                id: `cart-${inserts}`,
+                user_id: row.user_id,
+                restaurant_id: null,
+                extra_allergens: [],
+                diet_override: null,
+                max_total: null,
+              });
+            }
+            return { data: null, error: null };
+          },
+          select: () => ({
+            eq: (_col: string, val: string) => ({
+              single: async () => {
+                const found = carts.get(val) ?? null;
+                return {
+                  data: found,
+                  error: found ? null : { message: "No rows found" },
+                };
+              },
+            }),
+          }),
+        };
+      },
+    } as unknown as SupabaseClient;
+
+    const results = await Promise.all([
+      getOrCreateCart(fakeAdmin, "user-race-1"),
+      getOrCreateCart(fakeAdmin, "user-race-1"),
+      getOrCreateCart(fakeAdmin, "user-race-1"),
+    ]);
+
+    expect(inserts).toBe(1);
+    expect(carts.size).toBe(1);
+    expect(results[0].id).toBe(results[1].id);
+    expect(results[1].id).toBe(results[2].id);
+  });
+
+  it("getOrCreateCart throws when select fails", async () => {
+    const fakeAdmin = {
+      from: () => ({
+        upsert: async () => ({ data: null, error: null }),
+        select: () => ({
+          eq: () => ({
+            single: async () => ({
+              data: null,
+              error: { message: "select failed intentionally" },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+
+    await expect(getOrCreateCart(fakeAdmin, "user-err-1")).rejects.toThrow(
+      /select failed intentionally/
+    );
   });
 });
