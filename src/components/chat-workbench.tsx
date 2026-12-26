@@ -110,6 +110,67 @@ function ToolTraceAccordion({ parts }: { parts: ToolPartLike[] }) {
   );
 }
 
+interface SpeechRecognitionResultLike {
+  readonly isFinal?: boolean;
+  readonly 0: { readonly transcript: string };
+}
+
+interface SpeechRecognitionEventLike {
+  readonly resultIndex?: number;
+  readonly results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  readonly error?: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((e: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function getSpeechLang(style: ReplyStyle): string {
+  if (style === "tanglish") return "ta-IN";
+  if (style === "hinglish") return "hi-IN";
+  return "en-IN";
+}
+
+function getSpeechErrorMessage(code?: string): string {
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "Microphone permission was blocked. Allow mic access in your browser settings and try again, or type your message.";
+    case "no-speech":
+      return "No speech detected — tap the mic and speak clearly, or type your message below.";
+    case "audio-capture":
+      return "No microphone found. Please connect a mic or type your message.";
+    case "network":
+      return "Browser speech service could not be reached. Please check your connection or type your message.";
+    case "aborted":
+      return "";
+    default:
+      return "Voice input could not complete. You can try again or type your message below.";
+  }
+}
+
 export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkbenchProps) {
   const [cart, setCart] = useState<CartView>(initialCart);
   const [input, setInput] = useState("");
@@ -124,31 +185,39 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
   const [voiceUnavailableMsg, setVoiceUnavailableMsg] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceReplies, setVoiceReplies] = useState(false);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finalTranscriptRef = useRef("");
+  const interimTranscriptRef = useRef("");
   const sentInitialPrompt = useRef(false);
   const scrollEndRef = useRef<HTMLDivElement>(null);
 
   const voiceSupported = useSyncExternalStore(
     () => () => {},
-    () => {
-      if (voiceUnavailableMsg) return false;
-      const win = window as unknown as {
-        SpeechRecognition?: unknown;
-        webkitSpeechRecognition?: unknown;
-      };
-      return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
-    },
+    () => !voiceUnavailableMsg && getSpeechRecognitionCtor() !== null,
     () => false
   );
 
+  const clearVoiceTimer = useCallback(() => {
+    if (voiceTimeoutRef.current !== null) {
+      clearTimeout(voiceTimeoutRef.current);
+      voiceTimeoutRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
-      recognitionRef.current?.stop();
-      if ("speechSynthesis" in window) {
+      clearVoiceTimer();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors on unmount.
+      }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
     };
-  }, []);
+  }, [clearVoiceTimer]);
 
   const refreshCart = useCallback(async () => {
     try {
@@ -294,61 +363,108 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
 
   function toggleVoiceInput() {
     if (listening) {
-      recognitionRef.current?.stop();
+      clearVoiceTimer();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore stop errors.
+      }
       setListening(false);
       return;
     }
 
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        maxAlternatives: number;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        maxAlternatives: number;
-        onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-
-    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setVoiceUnavailableMsg(true);
-      setBannerError("Voice input is not supported in this browser; please type your message.");
+      setBannerError(
+        "Voice input is not supported in this browser (use Chrome, Edge, or Safari); please type your message."
+      );
       return;
     }
 
-    const rec = new Ctor();
-    rec.lang = "en-IN";
-    rec.interimResults = false;
+    setBannerError(null);
+    finalTranscriptRef.current = "";
+    interimTranscriptRef.current = "";
+
+    let rec: SpeechRecognitionLike;
+    try {
+      rec = new Ctor();
+    } catch {
+      setVoiceUnavailableMsg(true);
+      setBannerError("Could not initialize voice input in this browser; please type your message.");
+      return;
+    }
+
+    rec.lang = getSpeechLang(replyStyle);
+    rec.interimResults = true;
+    rec.continuous = false;
     rec.maxAlternatives = 1;
+
     rec.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim() ?? "";
-      if (transcript) {
-        // Voice transcripts go through the exact same sendMessage + server confirmation gate.
-        void sendMessage({ text: transcript });
+      let finalText = "";
+      let interimText = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const piece = res?.[0]?.transcript ?? "";
+        if (res?.isFinal) {
+          finalText += piece;
+        } else {
+          interimText += piece;
+        }
+      }
+      finalTranscriptRef.current = finalText.trim();
+      interimTranscriptRef.current = interimText.trim();
+      const combined = [finalTranscriptRef.current, interimTranscriptRef.current]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      if (combined) {
+        setInput(combined);
       }
     };
-    rec.onerror = () => {
+
+    rec.onerror = (event) => {
+      clearVoiceTimer();
       setListening(false);
+      recognitionRef.current = null;
+      const msg = getSpeechErrorMessage(event?.error);
+      if (msg) setBannerError(msg);
     };
+
     rec.onend = () => {
+      clearVoiceTimer();
       setListening(false);
+      recognitionRef.current = null;
+      const textToSend = finalTranscriptRef.current || "";
+      if (textToSend) {
+        finalTranscriptRef.current = "";
+        interimTranscriptRef.current = "";
+        setInput("");
+        // Voice transcripts go through the exact same sendMessage + server confirmation gate.
+        void sendMessage({ text: textToSend });
+      }
     };
+
     recognitionRef.current = rec;
     setListening(true);
-    rec.start();
+    voiceTimeoutRef.current = setTimeout(() => {
+      try {
+        rec.stop();
+      } catch {
+        setListening(false);
+      }
+    }, 10000);
+
+    try {
+      rec.start();
+    } catch {
+      clearVoiceTimer();
+      setListening(false);
+      recognitionRef.current = null;
+      setBannerError(
+        "Could not start microphone. Allow mic access in your browser and try again, or type below."
+      );
+    }
   }
 
   const busy = status === "streaming" || status === "submitted";
@@ -514,6 +630,17 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
             <div ref={scrollEndRef} />
           </div>
 
+          {listening && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+            >
+              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+              Listening ({getSpeechLang(replyStyle)})… speak now or tap the mic to stop.
+            </div>
+          )}
+
           <form
             onSubmit={handleSubmit}
             className="flex items-center gap-2 border-t border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900"
@@ -531,19 +658,30 @@ export function ChatWorkbench({ profile, initialCart, initialPrompt }: ChatWorkb
               aria-label="Message Twiggy Genie"
               className="flex-1 rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-sm outline-none focus:border-amber-600 dark:border-stone-700 dark:bg-stone-950"
             />
-            {voiceSupported && (
-              <Button
-                type="button"
-                variant={listening ? "destructive" : "outline"}
-                size="icon"
-                disabled={busy}
-                onClick={toggleVoiceInput}
-                aria-label={listening ? "Stop voice input" : "Start voice input"}
-                title={listening ? "Listening..." : "Speak message"}
-              >
-                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant={listening ? "destructive" : "outline"}
+              size="icon"
+              disabled={busy || !voiceSupported}
+              onClick={toggleVoiceInput}
+              aria-label={
+                !voiceSupported
+                  ? "Voice input not supported in this browser"
+                  : listening
+                    ? "Stop voice input"
+                    : "Start voice input"
+              }
+              aria-pressed={listening}
+              title={
+                !voiceSupported
+                  ? "Voice input requires Chrome, Edge, or Safari — type your message instead"
+                  : listening
+                    ? "Listening... click to stop"
+                    : `Speak message (${getSpeechLang(replyStyle)})`
+              }
+            >
+              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </Button>
             <Button
               type="submit"
               disabled={busy || !input.trim()}
