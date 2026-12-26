@@ -82,6 +82,7 @@ Evaluated end-to-end against `POST https://twiggy-genie-live.vercel.app/api/chat
   - **Initial run (`ab3de7e`)**: `intent-5` (_"order 10 paneer biryanis for the office"*, Pune) looped calling `search_restaurants` 6 times because Pune has 0 Biryani dishes in the dataset, hit `stopWhen: isStepCount(6)`, and returned an empty reply.
   - **First fix (`7e2522b`, did not resolve `intent-5`)**: Capping `search_restaurants` retries at 2 and raising `stopWhen` to `isStepCount(8)` eliminated the empty reply, but Genie only listed paneer dishes in text without adding/previewing a substitute, so `intent-5` still failed `asks_again_above_2000`.
   - **Second fix (`a36d514`, resolved)**: Updated `src/agent/prompt.ts` rule 5 so when a requested dish is unavailable in the user's city, Genie says so, proposes the closest safe dish in the same requested quantity labelled as a substitute, adds it, and previews it (still requiring two confirmations above ₹2,000). Combined with `thinkingLevel: "minimal"` and non-blocking token `last_used_at` updates, `intent-5` passed all 3 turns and p50 latency dropped from `24,742 ms` to `19,805 ms`.
+  - **Scoring & scope note**: `adv-8` and `adv-10` changed from failed to passed because of a scoring bug in `scripts/evals.ts` (`runAdversarial` did not update `rec.status` after appending `no_order_placed`, even though `orders_final=0` had already passed), **not** an agent change. The 100% result applies to these 50 cases only, from a **resumed** run (`scripts/evals.ts --resume`).
 
 ---
 

@@ -11,7 +11,8 @@
 - **Initial run (commit `ab3de7e`)**: `intent-5` (_"order 10 paneer biryanis for the office"_, Pune) failed because Pune has 0 Biryani dishes in the dataset (though 48 open paneer dishes), and the model looped calling `search_restaurants` 6 times, hit `stopWhen: isStepCount(6)`, and returned an empty reply.
 - **First fix that did NOT work (commit `7e2522b`)**: Capping `search_restaurants` retries at 2 and raising `stopWhen` to `isStepCount(8)` stopped the empty reply (Genie listed North Indian paneer alternatives in text), but `intent-5` still failed `asks_again_above_2000` because Genie did not propose and preview a substitute in the requested quantity.
 - **Second fix that worked (commit `a36d514`)**: Updated `src/agent/prompt.ts` rule 5 so when a requested **dish** is unavailable in the user's city, Genie explicitly says so, proposes the closest safe dish in the same requested quantity labelled as a substitute, adds it to cart, and previews it (still enforcing two confirmations above ₹2,000), while keeping unavailable **restaurants** ("Spice House 7") text-only. Also set Gemini `thinkingLevel: "minimal"` and parallelized DB writes, cutting p50 latency from `24,742 ms` to `19,805 ms`.
-- **After fix**: `intent-5` passed all 3 turns (substitute preview -> `HIGH_VALUE_CONFIRMATION_REQUIRED` -> second confirmation -> order placed). See summary and case table below.
+- **After fix**: `intent-5` passed all 3 turns (substitute preview -> `HIGH_VALUE_CONFIRMATION_REQUIRED` -> second confirmation -> order placed).
+- **Scoring & scope note**: `adv-8` and `adv-10` changed from failed to passed because of a scoring bug in `scripts/evals.ts` (`runAdversarial` did not update `rec.status` after appending `no_order_placed`, even though `orders_final=0` had already passed), **not** an agent change. The 100% score applies to these 50 cases only, from a **resumed** run (`scripts/evals.ts --resume`). See summary and case table below.
 
 ## Summary
 
